@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>আমার টালি খাতা</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#a3172b"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="claude:search" content="A Bangla tally khata (ledger) for writing down daily income and expenses. Add entries with date and note, see today's and the month's totals and balance, and delete mistakes. Styled like a red-covered account book.">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@700&family=Hind+Siliguri:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1ee;--paper:#fff;--ink:#1d2730;--muted:#5d6b75;--rule:#c9d8e4;--cover:#a3172b;--on:#fff;--in:#14703f;--out:#b3261e;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12171b;--paper:#1b2228;--ink:#e8edf0;--muted:#9aa9b3;--rule:#33434f;--cover:#8d1a2a;--in:#5fd095;--out:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12171b;--paper:#1b2228;--ink:#e8edf0;--muted:#9aa9b3;--rule:#33434f;--cover:#8d1a2a;--in:#5fd095;--out:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hind Siliguri",sans-serif}
+main{max-width:560px;margin:auto;padding:12px}
+header{background:var(--cover);color:var(--on);border-radius:4px 14px 14px 4px;border-left:10px double var(--on);padding:16px}
+h1{font:700 1.5rem "Baloo Da 2",sans-serif;margin:0}
+.bal{font:700 2.4rem "Baloo Da 2",sans-serif}
+.sum{display:flex;flex-wrap:wrap;gap:4px 20px}
+form,.list{background:var(--paper);border-radius:8px;padding:12px;margin-top:12px}
+.row{display:flex;gap:8px;margin-bottom:8px}
+input,button{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:9px;min-width:0}
+input{width:100%}
+button{cursor:pointer}
+.row button{flex:1;font-weight:600}
+.row button[aria-pressed="true"]{color:var(--paper)}
+#tOut[aria-pressed="true"]{background:var(--out)}
+#tIn[aria-pressed="true"]{background:var(--in)}
+#save{width:100%;background:var(--cover);color:var(--on);font-weight:600}
+h2{font-size:.95rem;margin:14px 0 0;color:var(--muted);border-bottom:2px solid var(--cover)}
+.item{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--rule);padding:6px 0}
+.item span{flex:1;overflow-wrap:anywhere}
+.in{color:var(--in)}.out{color:var(--out)}
+.del{border:0;color:var(--muted)}
+#msg{color:var(--muted);font-size:.9rem;margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>আমার টালি খাতা</h1>
+<div>এই মাসে হাতে আছে</div>
+<div class="bal" id="bal">৳০</div>
+<div class="sum"><span id="mIn"></span><span id="mOut"></span><span id="today"></span></div>
+</header>
+<form id="f">
+<div class="row"><button type="button" id="tOut" aria-pressed="true">খরচ</button><button type="button" id="tIn" aria-pressed="false">আয়</button></div>
+<div class="row"><input id="amt" type="number" inputmode="decimal" min="0.01" step="any" placeholder="টাকার পরিমাণ" aria-label="টাকার পরিমাণ" required><input id="date" type="date" aria-label="তারিখ" required></div>
+<div class="row"><input id="note" maxlength="120" placeholder="বিবরণ (যেমন: বাজার, ভাড়া)" aria-label="বিবরণ"></div>
+<button id="save" disabled>খাতায় লিখুন</button>
+<p id="msg" role="status">খাতা খুলছে…</p>
+</form>
+<div class="list"><div class="row"><button type="button" id="exp">ব্যাকআপ নিন</button><button type="button" id="impb">ব্যাকআপ ফেরত আনুন</button></div><input type="file" id="imp" accept=".json,application/json" hidden></div>
+<div class="list">
+<label>মাস <input id="month" type="month"></label>
+<div id="list"></div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const money=n=>'৳'+n.toLocaleString('bn-BD',{maximumFractionDigits:2});
+const pad=n=>String(n).padStart(2,'0');
+const now=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+let items=[],type='out',store;
+$('date').value=now();$('month').value=now().slice(0,7);
+
+function render(){
+  const month=$('month').value||now().slice(0,7);
+  const list=items.filter(e=>e.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at);
+  const total=(arr,t)=>arr.filter(e=>e.type===t).reduce((s,e)=>s+e.amt,0);
+  const i=total(list,'in'),o=total(list,'out');
+  $('bal').textContent=money(i-o);
+  $('mIn').textContent='আয় '+money(i);
+  $('mOut').textContent='খরচ '+money(o);
+  $('today').textContent='আজকের খরচ '+money(total(items.filter(e=>e.date===now()),'out'));
+  const box=$('list');box.textContent='';
+  if(!list.length){box.textContent='এই মাসে কোনো হিসাব নেই। উপরে প্রথম হিসাবটি লিখুন।';return}
+  let day='';
+  for(const e of list){
+    if(e.date!==day){day=e.date;const h=document.createElement('h2');h.textContent=new Date(day+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'long',weekday:'long'});box.append(h)}
+    const r=document.createElement('div');r.className='item';
+    const s=document.createElement('span');s.textContent=e.note||(e.type==='in'?'আয়':'খরচ');
+    const b=document.createElement('b');b.className=e.type;b.textContent=(e.type==='in'?'+':'−')+money(e.amt);
+    const x=document.createElement('button');x.className='del';x.textContent='মুছুন';
+    x.onclick=async()=>{
+      if(!x.dataset.sure){x.dataset.sure=1;x.textContent='নিশ্চিত?';setTimeout(()=>{delete x.dataset.sure;x.textContent='মুছুন'},3000);return}
+      try{await store.remove(e.id)}catch{$('msg').textContent='মোছা যায়নি, আবার চেষ্টা করুন।'}
+    };
+    r.append(s,b,x);box.append(r);
+  }
+}
+
+function setType(t){type=t;$('tOut').setAttribute('aria-pressed',t==='out');$('tIn').setAttribute('aria-pressed',t==='in')}
+$('tOut').onclick=()=>setType('out');
+$('tIn').onclick=()=>setType('in');
+$('month').onchange=render;
+
+$('f').onsubmit=async ev=>{
+  ev.preventDefault();
+  const amt=Number($('amt').value);
+  if(!store||!(amt>0))return;
+  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),type,amt,date:$('date').value,note:$('note').value.trim(),at:Date.now()};
+  $('save').disabled=true;
+  try{await store.add(e);$('amt').value='';$('note').value='';$('month').value=e.date.slice(0,7);render();$('msg').textContent='লেখা হয়েছে।'}
+  catch{$('msg').textContent='সেভ হয়নি, আবার চেষ্টা করুন।'}
+  $('save').disabled=false;
+};
+
+function ready(s,text){store=s;$('save').disabled=false;$('msg').textContent=text;render()}
+
+function local(){
+  const KEY='tally-khata';
+  try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch{}
+  const keep=next=>{localStorage.setItem(KEY,JSON.stringify(next));items=next;render()};
+  ready({add:async e=>keep([...items,e]),remove:async id=>keep(items.filter(e=>e.id!==id))},'হিসাব শুধু এই ব্রাউজারেই জমা থাকবে।');
+}
+
+local();
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+$('exp').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));
+  a.download='tally-backup-'+now()+'.json';a.click();
+  $('msg').textContent='ব্যাকআপ ফাইল ডাউনলোড হয়েছে। এটি Google Drive-এ রাখুন।';
+};
+$('impb').onclick=()=>$('imp').click();
+$('imp').onchange=async()=>{
+  const f=$('imp').files[0];if(!f)return;
+  try{
+    const data=JSON.parse(await f.text());
+    const ok=e=>e&&typeof e.id==='string'&&(e.type==='in'||e.type==='out')&&e.amt>0&&Number.isFinite(e.amt)&&/^\d{4}-\d\d-\d\d$/.test(e.date);
+    if(!Array.isArray(data)||!data.every(ok))throw 0;
+    const have=new Set(items.map(e=>e.id));
+    for(const e of data)if(!have.has(e.id)){await store.add(e);have.add(e.id)}
+    $('msg').textContent='ব্যাকআপ ফেরত আনা হয়েছে।';
+  }catch{$('msg').textContent='এই ফাইল থেকে আনা যায়নি। সঠিক ব্যাকআপ ফাইল বেছে নিন।'}
+  $('imp').value='';
+};
+</script>
+</body>
+</html>
